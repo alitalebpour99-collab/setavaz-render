@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { FPS, makeR3Plan, readJob } from './plan.mjs';
-import { reason, verdict } from './gate.mjs';
+import { preflight, reason, verdict } from './gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = HERE; // r3/: page/, library/, fonts/, node_modules/
@@ -101,6 +101,27 @@ if (has('stills')) {
 }
 
 // ── the full Short ──
+const mode = process.env.SETAVAZ_GATE ?? 'on';
+// check before you make (2026-12-11): the same undrawn walk as --stills, judged before the slow drawing starts
+{
+  const walk = [];
+  for (let f = 0; f < plan.frames; f += 3) {
+    const r = await page.evaluate((x) => window.r3.frame(x, { box: true, draw: false }), f / FPS);
+    walk.push({ f, luma: 0.2, rows: r.rows, box: r.box });
+  }
+  const end = await page.evaluate((x) => window.r3.frame(x, { box: true, draw: false }), (plan.frames - 1) / FPS);
+  walk.push({ f: plan.frames - 1, luma: 0.2, rows: end.rows, box: end.box });
+  const early = preflight({ plan, frames: walk, never });
+  for (const c of early.checks) if (!c.ok) console.log(`pre-flight FAIL ${c.id}: ${c.detail}`);
+  if (!early.ok && mode !== 'warn') {
+    const report = { id, trackId, lang: 'en', style: 'r3', scene: plan.scene, a0: plan.a0, length: plan.L, gate: 'refused', stage: 'plan', checks: early.checks,
+      reason: `این ویدیو پیش از ساخت رد شد (هیچ فریمی کشیده نشد): ${reason(early)}` };
+    fs.writeFileSync(path.join(outDir, `${id}.report.json`), JSON.stringify(report, null, 2));
+    console.log(`${id}: refused before drawing (${reason(early)})`);
+    await finish(2);
+  }
+  console.log(`${id}: pre-flight passed (${early.checks.length} checks on the undrawn walk)`);
+}
 const started = Date.now();
 const mp4 = path.join(outDir, `${id}.mp4`);
 const colour = ['-vf', 'scale=in_color_matrix=bt601:in_range=full:out_color_matrix=bt709:out_range=tv,format=yuv420p,noise=c0s=5:c0f=t+u', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
@@ -128,7 +149,6 @@ const coverAt = (plan.cues.dropT ?? plan.cues.closeT) + 0.4;
 ff(['-ss', coverAt.toFixed(2), '-i', mp4, '-frames:v', '1', '-q:v', '2', path.join(outDir, `${id}-cover.jpg`)]);
 
 const v = verdict({ plan, frames, file: { bytes: fs.statSync(mp4).size }, never });
-const mode = process.env.SETAVAZ_GATE ?? 'on';
 const report = {
   id, trackId, lang: 'en', style: 'r3', scene: plan.scene, a0: plan.a0, length: plan.L, bars: plan.bars, bpm: plan.track.bpm, cues: plan.cues, cuts: info.cuts,
   render: { size: `${info.rw}x${info.rh} shown at 1080x1920`, gpu: info.gpu, seconds: +renderS.toFixed(1) },

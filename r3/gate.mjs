@@ -76,4 +76,18 @@ export function verdict({ plan, frames, file = null, never = [] }) {
   return { ok: checks.every((c) => c.ok), checks };
 }
 
+/** The checks that need the drawn picture (its light): everything else is judged on the posed, undrawn walk. */
+export const DRAWN = new Set(['visible', 'beat-sync', 'climax']);
+
+/**
+ * Check before you make (2026-12-11): the words, the safe zone, the framing, the length and the copy rules are
+ * judged on a walk that poses the world and lays out the words without drawing it (seconds, not the slow 3D
+ * picture). A Short that cannot pass is refused here, before any frame is drawn or encoded.
+ */
+export function preflight({ plan, frames, never = [] }) {
+  const v = verdict({ plan, frames, never });
+  const checks = v.checks.filter((c) => !DRAWN.has(c.id));
+  return { ok: checks.every((c) => c.ok), checks };
+}
+
 export const reason = (v) => v.checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`).join(' / ');

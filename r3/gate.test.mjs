@@ -135,3 +135,20 @@ test('every scene builds without a browser and keeps its objects whole inside th
     assert.ok(ax > SAFE.left + 150 && ax < SAFE.right - 150 && ay > SAFE.top + 150 && ay < SAFE.bottom - 150, `${trackId}: the end card's place ${ax},${ay}`);
   }
 });
+
+test('check before you make: the pre-flight judges the undrawn walk and refuses before any frame is drawn', async () => {
+  const { preflight, DRAWN } = await import('./gate.mjs');
+  const p = makeR3Plan({ job: jobOf('last-ember') });
+  // the walk carries no light (luma is a stand-in): the checks that need the drawn picture are left to the end
+  const ok = preflight({ plan: p, frames: fakeFrames(p).filter((x, i, a) => x.f % 3 === 0 || i === a.length - 1).map((x) => ({ ...x, luma: 0.2 })), never });
+  assert.deepEqual(ok.checks.filter((c) => !c.ok), []);
+  assert.ok(ok.checks.every((c) => !DRAWN.has(c.id)));
+  // a word pushed outside the safe zone is refused on the walk
+  const bad = fakeFrames(p).map((x) => ({ ...x, rows: x.rows.map((r) => ({ ...r, y0: 100 })) }));
+  assert.equal(preflight({ plan: p, frames: bad, never }).ok, false);
+  // and the render calls it before the slow drawing loop
+  const src = fs.readFileSync(path.join(HERE, 'render.mjs'), 'utf8');
+  const full = src.slice(src.indexOf('// ── the full Short ──'));
+  assert.ok(full.indexOf('preflight({') < full.indexOf("spawn('ffmpeg'"), 'pre-flight before the encoder starts');
+  assert.match(full, /gate: 'refused', stage: 'plan'/);
+});
